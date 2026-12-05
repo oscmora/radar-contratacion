@@ -44,6 +44,19 @@ object PlataAOro {
 
     porEntidad.select("entidad", "contratos", "pct_directa").show(10, false)
 
+    // ── ORO 2: ley de garantías — contratación directa mes a mes ──
+    // La veda prohibió la contratación directa del 31-ene-2026 a la 2.ª vuelta (21-jun-2026)
+    val porMes = conFamilia
+      .filter(directa && col("fecha_firma").between("2024-07-01", "2026-10-31"))
+      .withColumn("mes", date_format(col("fecha_firma"), "yyyy-MM"))
+      .groupBy("mes")
+      .agg(count("*").as("contratos"))
+      .withColumn("periodo", when(col("mes").between("2026-02", "2026-06"), "veda").otherwise(""))
+      .withColumn("grafica", expr("repeat('█', int(contratos / 80))"))
+      .orderBy("mes")
+
+    porMes.show(20, false)
+
     spark.stop()
   }
 }

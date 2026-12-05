@@ -15,12 +15,17 @@ object BronceAPlata {
       .master("local[*]")
       .getOrCreate()
     spark.sparkContext.setLogLevel("WARN")
+    spark.conf.set("spark.sql.shuffle.partitions", "8")
 
-    val bronce = spark.read
+    // ── BRONCE: Spark lee todas las fotos y crea la columna `carga` con el nombre de cada carpeta ──
+    val todas = spark.read
       .option("header", "true")
       .option("multiLine", "true")
       .option("escape", "\"")
-      .csv("datos/bronce/secop_narino.csv")
+      .csv("datos/bronce/secop")
+    val ultima = todas.agg(max("carga")).first().get(0)
+    val bronce = todas.filter(col("carga") === ultima)       // solo la foto más reciente
+    println(s"== Foto usada: $ultima, con ${bronce.count()} contratos")
 
     // ── PLATA, paso 1: tipos y formatos ─────────────────────
     val numero = regexp_extract(col("duraci_n_del_contrato"), """(\d+)""", 1).cast("int")
@@ -36,12 +41,6 @@ object BronceAPlata {
         .when(unidad === "Mes(es)",   numero * 30)
         .when(unidad === "Año(s)",    numero * 365))
 
-    conTipos.groupBy("estado_contrato").count().orderBy(desc("count")).show(false)
-
-    conTipos
-      .select("duraci_n_del_contrato", "duracion_dias", "valor_del_contrato", "valor", "fecha_de_firma", "fecha_firma")
-      .show(5, false)
-
     // ── PLATA, paso 2: proteger a las personas (Ley 1581) ───
     val sal = sys.env.getOrElse("RADAR_SAL", sys.error("Falta la variable RADAR_SAL"))
     val esEmpresa = col("tipodocproveedor") === "NIT"
@@ -54,9 +53,6 @@ object BronceAPlata {
       .withColumn("proveedor_nombre", when(esEmpresa, col("proveedor_adjudicado")))
       .drop("documento_proveedor", "proveedor_adjudicado")
 
-    protegida.groupBy("tipo_proveedor").count().show(false)
-    protegida.select("tipodocproveedor", "proveedor_id", "proveedor_nombre").show(6, false)
-
     // ── PLATA, paso 3: alertas de calidad (se marcan, no se borran) ──
     val objeto = lower(col("objeto_del_contrato"))
     val esSinPago = col("tipo_de_contrato") === "Comodato" ||
@@ -66,14 +62,13 @@ object BronceAPlata {
       when(col("valor") === 0 && !esSinPago, "valor en cero"),
       when(col("tipodocproveedor") === "Tarjeta de Identidad", "documento de menor de edad"),
       when(col("ciudad") === "No Definido", "ciudad sin definir"),
-      when(col("duracion_dias").isNull, "duración ilegible")
+      when(col("duracion_dias").isNull, "duración ilegible"),
+      when(col("fecha_firma").isNull, "sin fecha de firma")
     )).withColumn("alerta_calidad", when(col("alerta_calidad") =!= "", col("alerta_calidad")))  // vacío → NULL
-
-    conAlertas.groupBy("alerta_calidad").count().orderBy(desc("count")).show(false)
 
     // ── PLATA, paso 4: columnas limpias y Parquet por mes ───
     val plata = conAlertas
-      .withColumn("anio_mes", date_format(col("fecha_firma"), "yyyy-MM"))
+      .withColumn("anio_mes", coalesce(date_format(col("fecha_firma"), "yyyy-MM"), lit("sin-fecha")))
       .select(
         col("id_contrato"), col("proceso_de_compra"),
         col("nombre_entidad"), col("nit_entidad"), col("departamento"), col("ciudad"),
@@ -95,8 +90,8 @@ object BronceAPlata {
       .parquet("datos/plata/contratos")
 
     val leida = spark.read.parquet("datos/plata/contratos")
-    println(s"== Plata escrita: ${leida.count()} contratos")
-    leida.printSchema()
+    println(s"== Plata escrita: ${leida.count()} contratos, ${leida.select("id_contrato").distinct().count()} id distintos")
+    leida.groupBy("alerta_calidad").count().orderBy(desc("count")).show(false)
 
     spark.stop()
   }

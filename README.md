@@ -1,5 +1,7 @@
 # Radar de contratación pública — Nariño
 
+[![Pruebas](https://github.com/oscmora/radar-contratacion/actions/workflows/ci.yml/badge.svg)](https://github.com/oscmora/radar-contratacion/actions/workflows/ci.yml)
+
 Pipeline de datos que descarga a diario los contratos públicos de **SECOP II** del departamento de
 Nariño (Colombia), los limpia, protege los datos personales y calcula indicadores para que
 veedurías, periodistas y ciudadanos sepan **qué revisar** entre decenas de miles de contratos.
@@ -45,9 +47,10 @@ datos/plata/contratos/anio_mes=AAAA-MM/  Parquet particionado por mes
         │                    │  DetectarCambios.scala   foto de hoy vs. foto anterior
         │                    ▼
         │            datos/plata/cambios/carga=AAAA-MM-DD/   bitácora de cambios
-        │  PlataAOro.scala
+        │  PlataAOro.scala · Concentracion.scala
         ▼
 Indicadores: % de contratación directa por entidad · ley de garantías mes a mes
+             concentración de contratistas por entidad → datos/oro/concentracion/
 ```
 
 ## Decisiones técnicas
@@ -59,7 +62,9 @@ Indicadores: % de contratación directa por entidad · ley de garantías mes a m
 | **Idempotencia** (`carga=<fecha>` se reemplaza) | Correr la ingesta dos veces el mismo día da el mismo resultado, sin duplicados. |
 | **`multiLine`** al leer el CSV | Hay objetos de contrato con saltos de línea dentro del texto: leído línea por línea, una muestra de 5.000 contratos daba 6.354 filas. |
 | **Minimización de datos** | La fuente trae unas 90 columnas, incluido el número de cuenta bancaria del contratista. Solo se piden las 25 necesarias. |
-| **Personas protegidas** | El documento de las personas naturales se reemplaza por `SHA-256(sal + documento)`, con una sal secreta en una variable de entorno, y su nombre no se guarda en plata. Las empresas (NIT) se conservan. |
+| **Personas protegidas** | El documento de las personas naturales se reemplaza por `SHA-256(sal + documento)`, con una sal secreta en una variable de entorno, y su nombre no se guarda en plata. Solo se conservan las personas jurídicas. |
+| **«NIT» no siempre es empresa** | Un comerciante persona natural también tiene NIT, y es su cédula. Solo cuenta como persona jurídica un NIT de 9 dígitos que empieza en 8 o 9, una forma que ninguna cédula tiene. Así se protegieron 342 contratos que tenían el nombre de una persona a la vista. |
+| **Dígito de verificación** | Unos contratos traen el NIT con el dígito de verificación y otros sin él: 74 empresas aparecían como dos contratistas distintos. Se quita antes de usar el NIT como llave. |
 | **Alertas, no borrado** | Las filas raras pero válidas quedan en plata con una columna `alerta_calidad`; ninguna fila se pierde. |
 | **La llave de la entidad es el NIT** | En la misma muestra hay 78 nombres para 75 NIT: nombres con tildes distintas, basura al final, una entidad con tres nombres. |
 | **Detección de cambios con huella** | `SHA-256` de toda la fila y un *full outer join* entre dos fotos: contratos nuevos, modificados (y qué cambió) y desaparecidos. |
@@ -69,12 +74,13 @@ Indicadores: % de contratación directa por entidad · ley de garantías mes a m
 
 | Alerta | Contratos | Qué es |
 |---|---:|---|
-| Sin alertas | 74.565 (84,5 %) | |
+| Sin alertas | 74.564 (84,5 %) | |
 | Ciudad sin definir | ~10.400 | La entidad no registró ciudad |
 | Duración ilegible | ~2.200 | «Dia(s)» sin número o «No definido» |
 | Sin fecha de firma | ~1.600 | Se guardan en `anio_mes=sin-fecha` |
 | Valor en cero | ~150 | Excluye comodatos y convenios, que son legítimamente gratuitos |
 | Documento de menor de edad | 33 | Probable error de digitación |
+| Valor desproporcionado | 1 | 1 billón de pesos o más: un apoyo logístico de 60 días registrado por 944 billones, 6.000 veces el siguiente contrato más grande |
 
 ## Cómo leer los indicadores
 
@@ -85,6 +91,24 @@ alto puede tener explicación:
 - Los **convenios entre entidades públicas** también son directos por ley.
 - Los hospitales públicos (E.S.E.) y otras entidades contratan por **régimen especial**.
 - La ley de garantías tiene **excepciones** (salud, emergencias, defensa, entre otras).
+
+**Concentración de contratistas.** Para cada entidad, qué tanto del valor contratado se queda
+en pocos contratistas. Se calcula desde el 1 de enero de 2024 (los gobiernos locales actuales),
+sin prestación de servicios y solo para entidades con 20 contratos o más (29 entidades).
+
+- **HHI** (índice de Herfindahl-Hirschman): la suma de los cuadrados de la participación de cada
+  contratista, en %. Un solo contratista con todo da 10.000; cien contratistas iguales dan 100.
+- Niveles con los umbrales de las guías de fusiones horizontales de EE. UU. (2010): **baja** por
+  debajo de 1.500, **moderada** de 1.500 a 2.500 y **alta** por encima de 2.500. Hoy: 19 baja,
+  6 moderada y 4 alta.
+- Junto al HHI van el % del mayor contratista, **cuántos contratos** tiene y si el mayor
+  contratista es **otra entidad que también contrata en SECOP** (posible convenio entre entidades).
+  Si es una persona natural, aparece como «Persona natural (protegida)».
+
+Un HHI alto también puede salir de un dato mal registrado. El primer lugar de hoy (SENA Regional
+Nariño) se explica casi todo por un contrato de obra de 40 días por 155 mil millones de pesos,
+50 veces su siguiente contrato. Otras causas legítimas: entidades pequeñas con una sola obra
+grande en el periodo, o proveedores únicos de un servicio.
 
 Un indicador sirve para decidir **dónde mirar primero**, no para concluir.
 
@@ -112,16 +136,22 @@ export RADAR_SAL="una frase secreta"   # la sal; nunca va en el código ni en Gi
 python3 ingesta/ingesta_secop.py        # foto del día → bronce
 sbt "runMain radar.BronceAPlata"        # bronce → plata
 sbt "runMain radar.PlataAOro"           # indicadores
+sbt "runMain radar.Concentracion"       # concentración de contratistas → oro
 sbt "runMain radar.DetectarCambios"     # desde la segunda foto: qué cambió
+
+sbt test                                # pruebas de las reglas de plata
 ```
+
+Las pruebas también corren solas en GitHub Actions en cada *push* y *pull request*.
 
 `Explorar.scala` es el perfilado inicial que se hizo sobre una muestra de 5.000 contratos.
 
 ## Lo que sigue
 
-- [ ] Pruebas automáticas con ScalaTest y GitHub Actions
+- [x] Pruebas automáticas con ScalaTest y GitHub Actions
+- [x] Concentración de contratistas por entidad
 - [ ] Monitoreo de frescura: avisar si la fuente deja de traer datos nuevos
-- [ ] Concentración de contratistas por entidad
+- [ ] Alerta de valor desproporcionado relativa a cada entidad (hoy el umbral es fijo)
 - [ ] Tablero público
 - [ ] Llevarlo a AWS: S3, Glue Data Catalog, Athena y orquestación diaria
 - [ ] Rellenar la ciudad faltante a partir de otros contratos de la misma entidad

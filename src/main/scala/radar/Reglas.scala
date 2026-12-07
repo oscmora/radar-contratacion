@@ -23,15 +23,26 @@ object Reglas {
       .when(unidad === "Año(s)",    numero * 365)
   }
 
-  /** Ley 1581: las empresas (NIT) se conservan; de las personas naturales
+  /** El documento solo con dígitos. A un NIT de 10 dígitos que empieza en 8 o 9 se le quita
+    * el último, que es el dígito de verificación: "900123456-7" → "900123456".
+    * Sin dígitos ("No Definido") → NULL.
+    */
+  def documentoLimpio(doc: Column): Column = {
+    val digitos = regexp_replace(doc, "[^0-9]", "")
+    when(digitos.rlike("^[89][0-9]{9}$"), substring(digitos, 1, 9))
+      .when(digitos =!= "", digitos)
+  }
+
+  /** Ley 1581: las personas jurídicas se conservan; de las personas naturales
     * el documento pasa a SHA-256 con sal y el nombre no se guarda.
+    * Persona jurídica = NIT de 9 dígitos que empieza en 8 o 9. Un comerciante
+    * persona natural también tiene NIT, pero es su cédula (7, 8 o 10 dígitos).
     */
   def protegerPersonas(df: DataFrame, sal: String): DataFrame = {
-    val esEmpresa = col("tipodocproveedor") === "NIT"
+    val doc = documentoLimpio(col("documento_proveedor"))
+    val esEmpresa = col("tipodocproveedor") === "NIT" && doc.rlike("^[89][0-9]{8}$")
     df.withColumn("tipo_proveedor", when(esEmpresa, "Empresa").otherwise("Persona natural"))
-      .withColumn("proveedor_id",
-        when(esEmpresa, col("documento_proveedor"))
-        .otherwise(sha2(concat(lit(sal), col("documento_proveedor")), 256)))
+      .withColumn("proveedor_id", when(esEmpresa, doc).otherwise(sha2(concat(lit(sal), doc), 256)))
       .withColumn("proveedor_nombre", when(esEmpresa, col("proveedor_adjudicado")))
       .drop("documento_proveedor", "proveedor_adjudicado")
   }
@@ -44,6 +55,7 @@ object Reglas {
 
     df.withColumn("alerta_calidad", concat_ws("; ",
         when(col("valor") === 0 && !esSinPago, "valor en cero"),
+        when(col("valor") >= 1e12, "valor desproporcionado"),      // 1 billón de pesos o más
         when(col("tipodocproveedor") === "Tarjeta de Identidad", "documento de menor de edad"),
         when(col("ciudad") === "No Definido", "ciudad sin definir"),
         when(col("duracion_dias").isNull, "duración ilegible"),

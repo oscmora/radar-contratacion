@@ -29,29 +29,36 @@ class ReglasTest extends AnyFunSuite with BeforeAndAfterAll {
     assert(r == Seq("Terminado", "Cedido", "En ejecución"))
   }
 
-  test("las personas naturales quedan protegidas y las empresas no") {
+  test("las personas naturales quedan protegidas, aunque tengan NIT") {
     val contratos = Seq(
-      ("NIT", "900123456", "EMPRESA DE PRUEBA SAS"),
-      ("Cédula de Ciudadanía", "12345678", "PERSONA DE PRUEBA")
+      ("NIT",                  "900123456",   "EMPRESA DE PRUEBA SAS"),
+      ("NIT",                  "900123456-7", "EMPRESA DE PRUEBA SAS"),   // con dígito de verificación
+      ("Cédula de Ciudadanía", "12345678",    "PERSONA DE PRUEBA"),
+      ("NIT",                  "12345678",    "PERSONA DE PRUEBA"),       // comerciante: su NIT es la cédula
+      ("NIT",                  "No Definido", "SIN DOCUMENTO")
     ).toDF("tipodocproveedor", "documento_proveedor", "proveedor_adjudicado")
 
     val protegida = Reglas.protegerPersonas(contratos, "sal-de-prueba")
-    val Array(empresa, persona) = protegida.collect()
+    val filas   = protegida.collect()
+    val ids     = filas.map(_.getAs[String]("proveedor_id"))
+    val nombres = filas.map(_.getAs[String]("proveedor_nombre"))
 
-    assert(empresa.getAs[String]("proveedor_id") == "900123456")
-    assert(empresa.getAs[String]("proveedor_nombre") == "EMPRESA DE PRUEBA SAS")
-    assert(persona.getAs[String]("proveedor_id") != "12345678")       // la cédula no aparece
-    assert(persona.getAs[String]("proveedor_id").length == 64)        // es un SHA-256
-    assert(persona.getAs[String]("proveedor_nombre") == null)         // el nombre no se guarda
-    assert(!protegida.columns.contains("documento_proveedor"))        // la columna original se va
+    assert(ids(0) == "900123456" && ids(1) == "900123456")   // la misma empresa, un solo id
+    assert(nombres(0) == "EMPRESA DE PRUEBA SAS")              // de la empresa sí se guarda el nombre
+    assert(ids(2).length == 64)                                // la cédula pasa a SHA-256
+    assert(ids(3) == ids(2))                                   // la misma persona, el mismo id, aunque venga como NIT
+    assert(nombres(2) == null && nombres(3) == null)           // su nombre no se guarda
+    assert(ids(4) == null)                                     // sin documento no hay id
+    assert(!protegida.columns.contains("documento_proveedor")) // la columna original se va
   }
 
-  test("un comodato en cero no es alerta; otro contrato en cero sí") {
+  test("alertas de valor: comodato en cero no; otro en cero sí; 1 billón o más es desproporcionado") {
     val hoy = Some(Date.valueOf("2026-01-15"))
     val contratos = Seq(
-      ("Comodato",                "entrega a título de comodato", 0.0,   "NIT", "Pasto",       Some(30), hoy),
-      ("Prestación de servicios", "apoyo a la gestión",           0.0,   "NIT", "Pasto",       Some(30), hoy),
-      ("Prestación de servicios", "apoyo a la gestión",           100.0, "NIT", "No Definido", None,     None)
+      ("Comodato",                "entrega a título de comodato", 0.0,               "NIT", "Pasto",       Some(30), hoy),
+      ("Prestación de servicios", "apoyo a la gestión",           0.0,               "NIT", "Pasto",       Some(30), hoy),
+      ("Prestación de servicios", "apoyo logístico",              944187311000000.0, "NIT", "Pasto",       Some(60), hoy),
+      ("Prestación de servicios", "apoyo a la gestión",           100.0,             "NIT", "No Definido", None,     None)
     ).toDF("tipo_de_contrato", "objeto_del_contrato", "valor", "tipodocproveedor", "ciudad",
            "duracion_dias", "fecha_firma")
 
@@ -59,6 +66,7 @@ class ReglasTest extends AnyFunSuite with BeforeAndAfterAll {
     assert(alertas == Seq(
       None,
       Some("valor en cero"),
+      Some("valor desproporcionado"),
       Some("ciudad sin definir; duración ilegible; sin fecha de firma")))
   }
 }

@@ -1,0 +1,462 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Radar de contratación pública — Nariño</title>
+<meta name="description" content="Indicadores de la contratación pública de Nariño (Colombia) con datos abiertos de SECOP II: ley de garantías, contratación directa y concentración de contratistas.">
+<style>
+  :root {
+    color-scheme: light;
+    --page: #f9f9f9;
+    --surface-1: #ffffff;
+    --text-primary: #191919;
+    --text-secondary: #666666;
+    --grid: #e7e7e7;
+    --axis: #c2c2c2;
+    --border: rgba(11, 11, 11, 0.10);
+    --band: #efefef;
+    --series-1: #257de0;
+    --link: #1b64be;
+    --val-w: 64px;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      color-scheme: dark;
+      --page: #0b0b0b;
+      --surface-1: #191919;
+      --text-primary: #efefef;
+      --text-secondary: #9c9c9c;
+      --grid: #303030;
+      --axis: #474747;
+      --border: rgba(255, 255, 255, 0.10);
+      --band: #262626;
+      --series-1: #338ced;
+      --link: #84b9f3;
+    }
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    background: var(--page);
+    color: var(--text-primary);
+    font: 15px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif;
+  }
+  main { max-width: 960px; margin: 0 auto; padding: 32px 16px 48px; }
+  a { color: var(--link); }
+  h1 { font-size: 28px; line-height: 1.2; margin: 0 0 8px; }
+  h2 { font-size: 19px; line-height: 1.3; margin: 0 0 4px; }
+  h3 { font-size: 15px; margin: 16px 0 4px; }
+  p { margin: 0 0 12px; }
+  .lead { color: var(--text-secondary); max-width: 70ch; }
+  .aviso {
+    background: var(--surface-1);
+    border: 1px solid var(--border);
+    border-left: 3px solid var(--axis);
+    border-radius: 0 8px 8px 0;
+    padding: 10px 14px;
+    margin: 16px 0 24px;
+    max-width: 75ch;
+  }
+  .card {
+    background: var(--surface-1);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    padding: 24px;
+    margin: 0 0 20px;
+  }
+  .sub { color: var(--text-secondary); font-size: 14px; max-width: 75ch; margin-bottom: 20px; }
+  .nota { color: var(--text-secondary); font-size: 13px; max-width: 75ch; margin: 16px 0 0; }
+  .estado { color: var(--text-secondary); }
+
+  /* Cifra principal y fichas */
+  .resumen { display: grid; grid-template-columns: 2fr 1fr 1fr 1fr; gap: 16px; align-items: start; }
+  .hero-num { font-size: 56px; font-weight: 600; line-height: 1.05; }
+  .hero-txt { margin-top: 6px; }
+  .ficha-label { color: var(--text-secondary); font-size: 13px; }
+  .ficha-valor { font-size: 24px; font-weight: 600; line-height: 1.3; }
+
+  /* Columnas: contratación directa por mes */
+  .cols { display: grid; grid-template-columns: 48px 1fr; }
+  .eje-y, .plot { position: relative; height: 240px; }
+  .eje-y span {
+    position: absolute; right: 8px; transform: translateY(50%);
+    font-size: 12px; color: var(--text-secondary); font-variant-numeric: tabular-nums;
+  }
+  .linea-h { position: absolute; left: 0; right: 0; border-top: 1px solid var(--grid); }
+  .linea-h.base { border-top-color: var(--axis); }
+  .banda { position: absolute; top: 0; bottom: 0; background: var(--band); }
+  .banda span {
+    position: absolute; top: 4px; left: 0; right: 0; text-align: center;
+    font-size: 12px; color: var(--text-secondary); line-height: 1.2;
+  }
+  .ranuras { position: absolute; inset: 0; display: flex; gap: 2px; }
+  .ranura {
+    flex: 1 1 0; position: relative; display: flex; align-items: flex-end;
+    justify-content: center; outline: none; border-radius: 4px;
+  }
+  .ranura .barra { width: min(24px, 80%); background: var(--series-1); border-radius: 4px 4px 0 0; }
+  .ranura:hover .barra, .ranura:focus-visible .barra { filter: brightness(1.18); }
+  .ranura:focus-visible { box-shadow: inset 0 0 0 2px var(--text-secondary); }
+  .tope {
+    position: absolute; left: 50%; transform: translateX(-50%);
+    font-size: 12px; font-weight: 600; white-space: nowrap; font-variant-numeric: tabular-nums;
+  }
+  .eje-x { grid-column: 2; display: flex; gap: 2px; height: 34px; margin-top: 6px; }
+  .eje-x div { flex: 1 1 0; position: relative; }
+  .eje-x span {
+    position: absolute; left: 50%; top: 0; transform: translateX(-50%);
+    font-size: 12px; color: var(--text-secondary); text-align: center; line-height: 1.25; white-space: nowrap;
+  }
+
+  /* Barras horizontales: una fila por entidad */
+  .hb { display: grid; grid-template-columns: minmax(120px, 40%) 1fr; column-gap: 12px; }
+  .hb-cab { height: 22px; }
+  .hb-label { font-size: 13px; line-height: 1.25; padding: 4px 0; align-self: center; overflow-wrap: anywhere; }
+  .hb-pista {
+    position: relative; z-index: 1; display: flex; align-items: center;
+    min-height: 30px; padding-right: var(--val-w); outline: none; border-radius: 4px;
+  }
+  .hb-pista:focus-visible { box-shadow: inset 0 0 0 2px var(--text-secondary); }
+  .hb-barra { flex: none; height: 14px; background: var(--series-1); border-radius: 0 4px 4px 0; }
+  .hb-pista:hover .hb-barra, .hb-pista:focus-visible .hb-barra { filter: brightness(1.18); }
+  .hb-valor { margin-left: 6px; font-size: 12px; white-space: nowrap; font-variant-numeric: tabular-nums; }
+  .hb-capa { position: relative; pointer-events: none; }
+  .hb-capa-int { position: absolute; top: 0; bottom: 0; left: 0; right: var(--val-w); }
+  .linea-v { position: absolute; top: 22px; bottom: 0; border-left: 1px solid var(--grid); }
+  .linea-v.base { border-left-color: var(--axis); }
+  .linea-v-txt {
+    position: absolute; top: 2px; transform: translateX(-50%);
+    font-size: 12px; color: var(--text-secondary); white-space: nowrap; font-variant-numeric: tabular-nums;
+  }
+
+  /* Tooltip */
+  .tip {
+    position: fixed; z-index: 10; display: none; pointer-events: none; max-width: 320px;
+    background: var(--surface-1); color: var(--text-primary);
+    border: 1px solid var(--border); border-radius: 8px; padding: 8px 10px;
+    box-shadow: 0 4px 16px rgba(0, 0, 0, 0.14); font-size: 13px; line-height: 1.4;
+  }
+  .tip strong { display: block; font-size: 16px; font-variant-numeric: tabular-nums; }
+  .tip .tip-nombre { color: var(--text-secondary); margin-bottom: 4px; }
+
+  /* Tablas */
+  details { margin-top: 16px; }
+  summary { cursor: pointer; color: var(--link); font-size: 14px; }
+  .tabla { overflow-x: auto; }
+  table { border-collapse: collapse; width: 100%; font-size: 13px; margin-top: 8px; }
+  th, td { text-align: left; padding: 6px 8px; border-bottom: 1px solid var(--grid); vertical-align: top; }
+  th { color: var(--text-secondary); font-weight: 600; }
+  .num { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
+
+  footer { color: var(--text-secondary); font-size: 13px; margin-top: 24px; }
+
+  @media (max-width: 680px) {
+    :root { --val-w: 52px; }
+    .resumen { grid-template-columns: 1fr 1fr; }
+    .resumen > :first-child { grid-column: 1 / -1; }
+    .hero-num { font-size: 48px; }
+    .card { padding: 16px; }
+    .hb { grid-template-columns: minmax(110px, 42%) 1fr; column-gap: 8px; }
+    .hb-label { font-size: 12px; }
+  }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <h1>Radar de contratación pública — Nariño</h1>
+    <p class="lead">Indicadores calculados cada día con los contratos de SECOP II del departamento de
+      Nariño (Colombia), para que veedurías, periodistas y ciudadanos sepan qué revisar primero.</p>
+    <p class="aviso"><strong>Son alertas para revisar, no acusaciones.</strong> Un valor alto no
+      significa que haya una irregularidad: muchos casos tienen una explicación legal. Abajo se explica
+      cómo leer cada indicador.</p>
+  </header>
+
+  <p id="estado" class="estado">Cargando los datos…</p>
+
+  <section class="card" id="resumen" hidden>
+    <div class="resumen">
+      <div>
+        <div class="hero-num" id="hero-num"></div>
+        <div class="hero-txt" id="hero-txt"></div>
+      </div>
+      <div><div class="ficha-label">Contratos analizados</div><div class="ficha-valor" id="f-contratos"></div></div>
+      <div><div class="ficha-label">Datos con corte al</div><div class="ficha-valor" id="f-foto"></div></div>
+      <div><div class="ficha-label">Entidades con concentración alta</div><div class="ficha-valor" id="f-alta"></div></div>
+    </div>
+  </section>
+
+  <section class="card" id="sec-meses" hidden>
+    <h2>Contratación directa mes a mes</h2>
+    <p class="sub">Contratos firmados por contratación directa en Nariño. La ley de garantías la prohibió
+      del 31 de enero al 21 de junio de 2026, por las elecciones presidenciales.</p>
+    <div id="g-meses"></div>
+    <details><summary>Ver como tabla</summary><div class="tabla" id="t-meses"></div></details>
+  </section>
+
+  <section class="card" id="sec-directa" hidden>
+    <h2>¿Qué parte de la plata se contrató de forma directa?</h2>
+    <p class="sub">Porcentaje del valor contratado por contratación directa en cada entidad, desde el 1 de
+      enero de 2024. No cuenta la prestación de servicios, que la ley permite contratar así. Entidades con
+      20 contratos o más.</p>
+    <div id="g-directa"></div>
+    <p class="nota">También son directos por ley los convenios entre entidades públicas, y la ley tiene
+      excepciones (salud, emergencias, defensa). Un porcentaje alto dice dónde mirar, no qué pasó.</p>
+    <details><summary>Ver como tabla</summary><div class="tabla" id="t-directa"></div></details>
+  </section>
+
+  <section class="card" id="sec-conc" hidden>
+    <h2>¿La plata se queda en pocos contratistas?</h2>
+    <p class="sub">Índice de concentración HHI de cada entidad desde el 1 de enero de 2024, sin prestación
+      de servicios. Va de casi 0 (muchos contratistas parecidos) a 10.000 (uno solo se lleva todo). Las
+      líneas marcan los umbrales: moderada desde 1.500 y alta desde 2.500.</p>
+    <div id="g-conc"></div>
+    <p class="nota">Un HHI alto también puede salir de un solo contrato mal registrado, de una entidad
+      pequeña con una obra grande o de un proveedor único. Pasa el cursor sobre una barra para ver el
+      mayor contratista y cuántos contratos tiene. Las personas naturales no se muestran por su nombre.</p>
+    <details><summary>Ver como tabla</summary><div class="tabla" id="t-conc"></div></details>
+  </section>
+
+  <section class="card">
+    <h2>Cómo se hace y uso responsable</h2>
+    <p>Un pipeline con Python y Apache Spark (Scala) descarga cada día los contratos de Nariño desde la API
+      oficial de datos.gov.co, los limpia, protege los datos personales y calcula estos indicadores.
+      El código, las decisiones y sus limitaciones están en
+      <a href="https://github.com/oscmora/radar-contratacion">GitHub</a>.</p>
+    <h3>Reglas</h3>
+    <ul>
+      <li>No se publican nombres ni documentos de personas naturales (Ley 1581 de 2012). Las cifras de esta
+        página son agregadas por entidad o por mes.</li>
+      <li>Cada indicador explica cómo se calcula y qué lo puede inflar.</li>
+      <li>Solo la API oficial, sin <i>scraping</i>.</li>
+    </ul>
+    <h3>Fuente y licencia</h3>
+    <p id="fuente">SECOP II – Contratos Electrónicos, de la Agencia Nacional de Contratación Pública –
+      Colombia Compra Eficiente, publicado en datos.gov.co con licencia
+      <a href="https://creativecommons.org/licenses/by-sa/4.0/deed.es">CC BY-SA 4.0</a>. Los datos de esta
+      página se comparten con la misma licencia:
+      <a href="indicadores/directa_por_mes.json">por mes</a>,
+      <a href="indicadores/directa_por_entidad.json">directa por entidad</a>,
+      <a href="indicadores/concentracion.json">concentración</a> y
+      <a href="indicadores/meta.json">corte de los datos</a> (JSON).</p>
+  </section>
+
+  <footer>Proyecto personal de código abierto (licencia MIT) ·
+    <a href="https://github.com/oscmora/radar-contratacion">github.com/oscmora/radar-contratacion</a></footer>
+</main>
+
+<div class="tip" id="tip" role="tooltip"></div>
+
+<script>
+  const entero = new Intl.NumberFormat('es-CO');
+  const decimal = new Intl.NumberFormat('es-CO', { minimumFractionDigits: 1, maximumFractionDigits: 1 });
+  const MES = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct', 'nov', 'dic'];
+  const MES_LARGO = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto',
+    'septiembre', 'octubre', 'noviembre', 'diciembre'];
+
+  // Los nombres vienen de los datos: siempre como texto (textContent), nunca como HTML
+  function el(tag, clase, texto) {
+    const n = document.createElement(tag);
+    if (clase) n.className = clase;
+    if (texto !== undefined) n.textContent = texto;
+    return n;
+  }
+  const mesLargo = (ym) => { const [a, m] = ym.split('-'); return MES_LARGO[+m - 1] + ' de ' + a; };
+  const fechaLarga = (f) => { const [a, m, d] = f.split('-'); return (+d) + ' de ' + MES_LARGO[+m - 1] + ' de ' + a; };
+  const pct = (v) => decimal.format(v) + ' %';
+
+  // ── Tooltip: igual con el mouse que con el teclado ──
+  const tip = document.getElementById('tip');
+  function mostrarTip(lineas, x, y) {
+    tip.replaceChildren(el('strong', '', lineas[0]), el('div', 'tip-nombre', lineas[1]));
+    lineas.slice(2).forEach((l) => tip.append(el('div', '', l)));
+    tip.style.display = 'block';
+    const w = tip.offsetWidth, h = tip.offsetHeight;
+    tip.style.left = Math.max(8, Math.min(x + 14, innerWidth - w - 8)) + 'px';
+    tip.style.top = (y + 14 + h > innerHeight ? y - h - 14 : y + 14) + 'px';
+  }
+  function conTip(nodo, lineas) {
+    nodo.tabIndex = 0;
+    nodo.setAttribute('aria-label', lineas.join('. '));
+    nodo.addEventListener('pointermove', (e) => mostrarTip(lineas, e.clientX, e.clientY));
+    nodo.addEventListener('pointerleave', () => { tip.style.display = 'none'; });
+    nodo.addEventListener('focus', () => {
+      const r = nodo.getBoundingClientRect();
+      mostrarTip(lineas, r.left + r.width / 2, r.top + r.height / 2);
+    });
+    nodo.addEventListener('blur', () => { tip.style.display = 'none'; });
+  }
+
+  function pasoRedondo(max, marcas) {
+    const bruto = max / marcas, p = Math.pow(10, Math.floor(Math.log10(bruto)));
+    for (const m of [1, 2, 5, 10]) if (m * p >= bruto) return m * p;
+  }
+
+  // ── Columnas por mes, con la veda sombreada ──
+  function columnas(cont, datos, rotulados) {
+    const n = datos.length;
+    const max = Math.max(...datos.map((d) => d.contratos));
+    const paso = pasoRedondo(max, 4), tope = Math.ceil(max / paso) * paso;
+    const g = el('div', 'cols');
+    const ejeY = el('div', 'eje-y'), plot = el('div', 'plot');
+    for (let v = 0; v <= tope; v += paso) {
+      const pos = (v / tope * 100) + '%';
+      const t = el('span', '', entero.format(v)); t.style.bottom = pos; ejeY.append(t);
+      const l = el('div', v === 0 ? 'linea-h base' : 'linea-h'); l.style.bottom = pos; plot.append(l);
+    }
+    // ancho de una ranura: (100% - huecos) / n; así la banda cae justo sobre sus meses
+    const veda = datos.map((d, i) => d.periodo === 'veda' ? i : -1).filter((i) => i >= 0);
+    if (veda.length) {
+      const i0 = veda[0], k = veda.length;
+      const banda = el('div', 'banda');
+      banda.style.left = `calc((100% - ${(n - 1) * 2}px) * ${i0 / n} + ${i0 * 2}px)`;
+      banda.style.width = `calc((100% - ${(n - 1) * 2}px) * ${k / n} + ${(k - 1) * 2}px)`;
+      banda.append(el('span', '', 'Veda'));
+      plot.append(banda);
+    }
+    const ranuras = el('div', 'ranuras'), ejeX = el('div', 'eje-x');
+    datos.forEach((d) => {
+      const r = el('div', 'ranura');
+      const alto = d.contratos / tope * 100;
+      const b = el('div', 'barra'); b.style.height = alto + '%';
+      r.append(b);
+      if (rotulados.includes(d.mes)) {
+        const t = el('span', 'tope', entero.format(d.contratos));
+        t.style.bottom = `calc(${alto}% + 4px)`;
+        r.append(t);
+      }
+      const lineas = [entero.format(d.contratos) + ' contratos directos', mesLargo(d.mes)];
+      if (d.periodo === 'veda') lineas.push('Mes de la veda de la ley de garantías');
+      conTip(r, lineas);
+      ranuras.append(r);
+      const [a, m] = d.mes.split('-');
+      const x = el('div');
+      if (m === '01') { const s = el('span', '', MES[0]); s.append(document.createElement('br'), a); x.append(s); }
+      else if (m === '07') x.append(el('span', '', MES[6]));
+      ejeX.append(x);
+    });
+    plot.append(ranuras);
+    g.append(ejeY, plot, ejeX);
+    cont.append(g);
+  }
+
+  // ── Barras horizontales: una fila por entidad ──
+  function barras(cont, filas, op) {
+    const g = el('div', 'hb');
+    const cab = el('div', 'hb-cab'); cab.style.gridRow = '1'; cab.style.gridColumn = '1';
+    const capa = el('div', 'hb-capa'); capa.style.gridColumn = '2'; capa.style.gridRow = `1 / span ${filas.length + 1}`;
+    const int = el('div', 'hb-capa-int');
+    op.marcas.forEach((m) => {
+      const x = (m.v / op.tope * 100) + '%';
+      const l = el('div', m.v === 0 || m.umbral ? 'linea-v base' : 'linea-v'); l.style.left = x; int.append(l);
+      if (m.texto) {
+        // el texto puede ir centrado, o hacia un lado de su línea para no chocar con la vecina
+        const t = el('span', 'linea-v-txt', m.texto); t.style.left = x;
+        if (m.lado === 'izq') t.style.transform = 'translateX(calc(-100% - 4px))';
+        if (m.lado === 'der') t.style.transform = 'translateX(4px)';
+        int.append(t);
+      }
+    });
+    capa.append(int);
+    g.append(cab, capa);
+    filas.forEach((f, i) => {
+      const etiqueta = el('div', 'hb-label', f.entidad);
+      const pista = el('div', 'hb-pista');
+      etiqueta.style.gridRow = pista.style.gridRow = String(i + 2);
+      etiqueta.style.gridColumn = '1'; pista.style.gridColumn = '2';
+      const barra = el('div', 'hb-barra'); barra.style.width = (op.valor(f) / op.tope * 100) + '%';
+      pista.append(barra, el('span', 'hb-valor', op.formato(op.valor(f))));
+      conTip(pista, op.tip(f));
+      g.append(etiqueta, pista);
+    });
+    cont.append(g);
+  }
+
+  function tabla(cont, columnas, filas) {
+    const t = el('table'), cab = el('tr');
+    columnas.forEach((c) => cab.append(el('th', c.num ? 'num' : '', c.titulo)));
+    t.append(el('thead')); t.tHead.append(cab);
+    const cuerpo = el('tbody');
+    filas.forEach((f) => {
+      const tr = el('tr');
+      columnas.forEach((c) => tr.append(el('td', c.num ? 'num' : '', c.valor(f))));
+      cuerpo.append(tr);
+    });
+    t.append(cuerpo);
+    cont.append(t);
+  }
+
+  async function leer(nombre) {
+    const r = await fetch('indicadores/' + nombre);
+    if (!r.ok) throw new Error(nombre);
+    return r.json();
+  }
+
+  Promise.all(['meta.json', 'directa_por_mes.json', 'directa_por_entidad.json', 'concentracion.json'].map(leer))
+    .then(([meta, meses, directa, conc]) => {
+      // Cifra principal: el mes con más contratación directa, contra el mismo mes del año anterior
+      const pico = meses.reduce((a, b) => (b.contratos > a.contratos ? b : a));
+      const [a, m] = pico.mes.split('-');
+      const antes = meses.find((d) => d.mes === `${+a - 1}-${m}`);
+      const sigue = meses[meses.indexOf(pico) + 1];
+      document.getElementById('hero-num').textContent = entero.format(pico.contratos);
+      let texto = `contratos directos firmados en ${mesLargo(pico.mes)}`;
+      if (sigue && sigue.periodo === 'veda') texto += ', el mes antes de la veda';
+      if (antes) texto += `: ${decimal.format(pico.contratos / antes.contratos)} veces los de ${mesLargo(antes.mes)} (${entero.format(antes.contratos)}).`;
+      document.getElementById('hero-txt').textContent = texto;
+      document.getElementById('f-contratos').textContent = entero.format(meta.contratos);
+      document.getElementById('f-foto').textContent = fechaLarga(meta.foto);
+      document.getElementById('f-alta').textContent =
+        `${conc.filter((c) => c.nivel === 'Alta').length} de ${conc.length}`;
+
+      columnas(document.getElementById('g-meses'), meses, antes ? [pico.mes, antes.mes] : [pico.mes]);
+      tabla(document.getElementById('t-meses'), [
+        { titulo: 'Mes', valor: (d) => mesLargo(d.mes) },
+        { titulo: 'Contratos directos', num: true, valor: (d) => entero.format(d.contratos) },
+        { titulo: 'Periodo', valor: (d) => (d.periodo === 'veda' ? 'Veda' : '') },
+      ], meses);
+
+      barras(document.getElementById('g-directa'), directa, {
+        valor: (f) => f.pct_directa, tope: 100, formato: pct,
+        marcas: [{ v: 0 }, { v: 50, texto: '50 %' }, { v: 100, texto: '100 %' }],
+        tip: (f) => [pct(f.pct_directa) + ' por contratación directa', f.entidad,
+          entero.format(f.contratos) + ' contratos desde 2024, sin prestación de servicios'],
+      });
+      tabla(document.getElementById('t-directa'), [
+        { titulo: 'Entidad', valor: (f) => f.entidad },
+        { titulo: 'Contratos', num: true, valor: (f) => entero.format(f.contratos) },
+        { titulo: '% directa', num: true, valor: (f) => pct(f.pct_directa) },
+      ], directa);
+
+      const maxHhi = Math.max(...conc.map((c) => c.hhi));
+      barras(document.getElementById('g-conc'), conc, {
+        valor: (f) => f.hhi, tope: Math.max(3000, Math.ceil(maxHhi / 1000) * 1000), formato: (v) => entero.format(v),
+        marcas: [{ v: 0 }, { v: 1500, texto: '1.500', umbral: true, lado: 'izq' }, { v: 2500, texto: '2.500', umbral: true, lado: 'der' }],
+        tip: (f) => [`HHI ${entero.format(f.hhi)} · concentración ${f.nivel.toLowerCase()}`, f.entidad,
+          `Mayor contratista: ${f.mayor_contratista}`,
+          `Se lleva el ${pct(f.pct_mayor)} del valor, en ${entero.format(f.contratos_mayor)} ${f.contratos_mayor === 1 ? 'contrato' : 'contratos'}`,
+          ...(f.mayor_es_entidad ? ['Es otra entidad pública (posible convenio)'] : []),
+          `${entero.format(f.contratos)} contratos con ${entero.format(f.contratistas)} contratistas`],
+      });
+      tabla(document.getElementById('t-conc'), [
+        { titulo: 'Entidad', valor: (f) => f.entidad },
+        { titulo: 'Contratos', num: true, valor: (f) => entero.format(f.contratos) },
+        { titulo: 'Contratistas', num: true, valor: (f) => entero.format(f.contratistas) },
+        { titulo: 'HHI', num: true, valor: (f) => entero.format(f.hhi) },
+        { titulo: 'Nivel', valor: (f) => f.nivel },
+        { titulo: '% del mayor', num: true, valor: (f) => pct(f.pct_mayor) },
+        { titulo: 'Contratos del mayor', num: true, valor: (f) => entero.format(f.contratos_mayor) },
+        { titulo: 'Mayor contratista', valor: (f) => f.mayor_contratista + (f.mayor_es_entidad ? ' (entidad pública)' : '') },
+      ], conc);
+
+      document.getElementById('estado').hidden = true;
+      ['resumen', 'sec-meses', 'sec-directa', 'sec-conc'].forEach((id) => { document.getElementById(id).hidden = false; });
+    })
+    .catch(() => {
+      document.getElementById('estado').textContent =
+        'No se pudieron cargar los datos. Si abriste el archivo directamente, sírvelo con: python3 -m http.server --directory docs';
+    });
+</script>
+</body>
+</html>

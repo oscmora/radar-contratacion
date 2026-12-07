@@ -28,9 +28,11 @@ object PlataAOro {
     conFamilia.groupBy("familia_modalidad").count().orderBy(desc("count")).show(false)
 
     // ── ORO 1: % de plata en contratación directa, por NIT y sin prestación de servicios ──
+    // Desde 2024: los gobiernos locales actuales, el mismo periodo de la concentración
     val directa = col("familia_modalidad") === "Directa"
 
     val porEntidad = conFamilia
+      .filter(col("fecha_firma") >= "2024-01-01")
       .filter(col("tipo_de_contrato") =!= "Prestación de servicios")   // esa casi siempre es directa por ley
       .groupBy("nit_entidad")                                          // la llave es el NIT, no el nombre
       .agg(
@@ -43,6 +45,7 @@ object PlataAOro {
       .orderBy(desc("pct_directa"))
 
     porEntidad.select("entidad", "contratos", "pct_directa").show(10, false)
+    porEntidad.write.mode("overwrite").parquet("datos/oro/directa_por_entidad")
 
     // ── ORO 2: ley de garantías — contratación directa mes a mes ──
     // La veda prohibió la contratación directa del 31-ene-2026 a la 2.ª vuelta (21-jun-2026)
@@ -52,10 +55,10 @@ object PlataAOro {
       .groupBy("mes")
       .agg(count("*").as("contratos"))
       .withColumn("periodo", when(col("mes").between("2026-02", "2026-06"), "veda").otherwise(""))
-      .withColumn("grafica", expr("repeat('█', int(contratos / 80))"))
       .orderBy("mes")
 
-    porMes.show(20, false)
+    porMes.withColumn("grafica", expr("repeat('█', int(contratos / 80))")).show(30, false)
+    porMes.write.mode("overwrite").parquet("datos/oro/directa_por_mes")
 
     spark.stop()
   }

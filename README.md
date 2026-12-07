@@ -6,6 +6,8 @@ Pipeline de datos que descarga a diario los contratos públicos de **SECOP II** 
 Nariño (Colombia), los limpia, protege los datos personales y calcula indicadores para que
 veedurías, periodistas y ciudadanos sepan **qué revisar** entre decenas de miles de contratos.
 
+**Tablero público:** https://oscmora.github.io/radar-contratacion/
+
 > **Importante:** este proyecto calcula **alertas para revisar, no acusaciones**. Una alerta no
 > significa que haya una irregularidad: muchos casos tienen una explicación legal. Ver
 > [Cómo leer los indicadores](#cómo-leer-los-indicadores).
@@ -49,8 +51,11 @@ datos/plata/contratos/anio_mes=AAAA-MM/  Parquet particionado por mes
         │            datos/plata/cambios/carga=AAAA-MM-DD/   bitácora de cambios
         │  PlataAOro.scala · Concentracion.scala
         ▼
-Indicadores: % de contratación directa por entidad · ley de garantías mes a mes
-             concentración de contratistas por entidad → datos/oro/concentracion/
+datos/oro/   % de contratación directa por entidad · ley de garantías mes a mes
+             concentración de contratistas por entidad
+        │  ExportarTablero.scala         solo datos agregados, sin personas
+        ▼
+docs/indicadores/*.json  ──►  docs/index.html  ──►  GitHub Pages (tablero público)
 ```
 
 ## Decisiones técnicas
@@ -84,8 +89,9 @@ Indicadores: % de contratación directa por entidad · ley de garantías mes a m
 
 ## Cómo leer los indicadores
 
-**% de contratación directa por entidad.** Se calcula sobre el valor de los contratos, sin contar
-la prestación de servicios, que la ley permite contratar de forma directa. Aun así, un porcentaje
+**% de contratación directa por entidad.** Se calcula sobre el valor de los contratos firmados
+desde el 1 de enero de 2024, sin contar la prestación de servicios, que la ley permite contratar
+de forma directa. Aun así, un porcentaje
 alto puede tener explicación:
 
 - Los **convenios entre entidades públicas** también son directos por ley.
@@ -137,7 +143,10 @@ python3 ingesta/ingesta_secop.py        # foto del día → bronce
 sbt "runMain radar.BronceAPlata"        # bronce → plata
 sbt "runMain radar.PlataAOro"           # indicadores
 sbt "runMain radar.Concentracion"       # concentración de contratistas → oro
+sbt "runMain radar.ExportarTablero"     # oro → docs/indicadores/*.json
 sbt "runMain radar.DetectarCambios"     # desde la segunda foto: qué cambió
+
+python3 -m http.server 8000 --directory docs   # ver el tablero en http://localhost:8000
 
 sbt test                                # pruebas de las reglas de plata
 ```
@@ -152,7 +161,7 @@ Las pruebas también corren solas en GitHub Actions en cada *push* y *pull reque
 - [x] Concentración de contratistas por entidad
 - [ ] Monitoreo de frescura: avisar si la fuente deja de traer datos nuevos
 - [ ] Alerta de valor desproporcionado relativa a cada entidad (hoy el umbral es fijo)
-- [ ] Tablero público
+- [x] Tablero público en GitHub Pages
 - [ ] Llevarlo a AWS: S3, Glue Data Catalog, Athena y orquestación diaria
 - [ ] Rellenar la ciudad faltante a partir de otros contratos de la misma entidad
 

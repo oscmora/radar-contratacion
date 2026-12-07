@@ -1,0 +1,132 @@
+# Radar de contratación pública — Nariño
+
+Pipeline de datos que descarga a diario los contratos públicos de **SECOP II** del departamento de
+Nariño (Colombia), los limpia, protege los datos personales y calcula indicadores para que
+veedurías, periodistas y ciudadanos sepan **qué revisar** entre decenas de miles de contratos.
+
+> **Importante:** este proyecto calcula **alertas para revisar, no acusaciones**. Una alerta no
+> significa que haya una irregularidad: muchos casos tienen una explicación legal. Ver
+> [Cómo leer los indicadores](#cómo-leer-los-indicadores).
+
+Stack: **Python** (ingesta) · **Apache Spark 3.5 con Scala 2.12** (transformación) · **Parquet** ·
+arquitectura **medallion** (bronce → plata → oro).
+
+## Hallazgo: la ley de garantías de 2026
+
+La ley de garantías prohibió la contratación directa del **31 de enero al 21 de junio de 2026**
+(cuatro meses antes de la elección presidencial y hasta la segunda vuelta). Contratos directos
+firmados en Nariño:
+
+| | Enero | Febrero a junio | Total del semestre |
+|---|---:|---:|---:|
+| 2025 (sin veda) | 2.503 | 5.666 | **8.169** |
+| 2026 (con veda) | **6.602** | 166 | **6.768** |
+
+- Enero de 2026 tuvo **2,6 veces** la contratación directa de enero de 2025, aunque enero siempre
+  es un mes alto (arranca el año fiscal).
+- En el semestre **no se contrató más**: la contratación de seis meses **se adelantó** a enero.
+- El **30 de enero de 2026**, un día antes de la veda, se firmaron **829 contratos directos**;
+  un día normal tiene unos 30.
+
+Adelantar la contratación antes de la veda es legal. La pregunta que deja el dato es si un ritmo
+así permite revisar bien cada contrato.
+
+## Arquitectura
+
+```
+API de datos.gov.co (SoQL)
+        │  ingesta/ingesta_secop.py      foto diaria completa de Nariño, paginada
+        ▼
+datos/bronce/secop/carga=AAAA-MM-DD/     CSV tal como llega (privado, nunca se publica)
+        │  BronceAPlata.scala            tipos, personas protegidas, alertas de calidad
+        ▼
+datos/plata/contratos/anio_mes=AAAA-MM/  Parquet particionado por mes
+        │                    │
+        │                    │  DetectarCambios.scala   foto de hoy vs. foto anterior
+        │                    ▼
+        │            datos/plata/cambios/carga=AAAA-MM-DD/   bitácora de cambios
+        │  PlataAOro.scala
+        ▼
+Indicadores: % de contratación directa por entidad · ley de garantías mes a mes
+```
+
+## Decisiones técnicas
+
+| Decisión | Por qué |
+|---|---|
+| **Foto diaria completa** en vez de carga incremental con marca de agua | El 55 % de los contratos llega sin `ultima_actualizacion` (también los de 2026) y el publicador recarga el conjunto completo cada día, así que no hay una columna confiable para traer solo lo nuevo. Los cambios se detectan después, comparando fotos. |
+| **Escritura atómica** (carpeta `__en_curso` que se renombra al final) | Si la descarga se corta, no queda una foto a medias que parezca completa. |
+| **Idempotencia** (`carga=<fecha>` se reemplaza) | Correr la ingesta dos veces el mismo día da el mismo resultado, sin duplicados. |
+| **`multiLine`** al leer el CSV | Hay objetos de contrato con saltos de línea dentro del texto: leído línea por línea, una muestra de 5.000 contratos daba 6.354 filas. |
+| **Minimización de datos** | La fuente trae unas 90 columnas, incluido el número de cuenta bancaria del contratista. Solo se piden las 25 necesarias. |
+| **Personas protegidas** | El documento de las personas naturales se reemplaza por `SHA-256(sal + documento)`, con una sal secreta en una variable de entorno, y su nombre no se guarda en plata. Las empresas (NIT) se conservan. |
+| **Alertas, no borrado** | Las filas raras pero válidas quedan en plata con una columna `alerta_calidad`; ninguna fila se pierde. |
+| **La llave de la entidad es el NIT** | En la misma muestra hay 78 nombres para 75 NIT: nombres con tildes distintas, basura al final, una entidad con tres nombres. |
+| **Detección de cambios con huella** | `SHA-256` de toda la fila y un *full outer join* entre dos fotos: contratos nuevos, modificados (y qué cambió) y desaparecidos. |
+| **Scala 2.12 + Spark 3.5** | Las mismas versiones de Amazon EMR 7, para poder llevarlo a la nube sin cambios. |
+
+## Calidad de los datos (88.241 contratos de Nariño)
+
+| Alerta | Contratos | Qué es |
+|---|---:|---|
+| Sin alertas | 74.565 (84,5 %) | |
+| Ciudad sin definir | ~10.400 | La entidad no registró ciudad |
+| Duración ilegible | ~2.200 | «Dia(s)» sin número o «No definido» |
+| Sin fecha de firma | ~1.600 | Se guardan en `anio_mes=sin-fecha` |
+| Valor en cero | ~150 | Excluye comodatos y convenios, que son legítimamente gratuitos |
+| Documento de menor de edad | 33 | Probable error de digitación |
+
+## Cómo leer los indicadores
+
+**% de contratación directa por entidad.** Se calcula sobre el valor de los contratos, sin contar
+la prestación de servicios, que la ley permite contratar de forma directa. Aun así, un porcentaje
+alto puede tener explicación:
+
+- Los **convenios entre entidades públicas** también son directos por ley.
+- Los hospitales públicos (E.S.E.) y otras entidades contratan por **régimen especial**.
+- La ley de garantías tiene **excepciones** (salud, emergencias, defensa, entre otras).
+
+Un indicador sirve para decidir **dónde mirar primero**, no para concluir.
+
+## Uso responsable y legal
+
+1. **Fuente y licencia.** Los datos son de *SECOP II – Contratos Electrónicos*, publicados por
+   Colombia Compra Eficiente en [datos.gov.co](https://www.datos.gov.co/) con licencia
+   [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/). Cualquier dato derivado que
+   se publique lleva la misma licencia y cita la fuente.
+2. **Datos personales (Ley 1581 de 2012).** No se publican nombres ni documentos de personas
+   naturales; solo se analizan de forma agregada o enmascarada.
+3. **Alertas, no acusaciones.** Cada indicador documenta cómo se calcula y sus limitaciones.
+4. **Solo la API oficial**, sin *scraping*.
+
+**Este repositorio no contiene datos**: se descargan al correr la ingesta, y la carpeta `datos/`
+está excluida de Git.
+
+## Cómo correrlo
+
+Requisitos: Java 17, sbt y Python 3 (probado en Ubuntu 24.04 sobre WSL2).
+
+```bash
+export RADAR_SAL="una frase secreta"   # la sal; nunca va en el código ni en Git
+
+python3 ingesta/ingesta_secop.py        # foto del día → bronce
+sbt "runMain radar.BronceAPlata"        # bronce → plata
+sbt "runMain radar.PlataAOro"           # indicadores
+sbt "runMain radar.DetectarCambios"     # desde la segunda foto: qué cambió
+```
+
+`Explorar.scala` es el perfilado inicial que se hizo sobre una muestra de 5.000 contratos.
+
+## Lo que sigue
+
+- [ ] Pruebas automáticas con ScalaTest y GitHub Actions
+- [ ] Monitoreo de frescura: avisar si la fuente deja de traer datos nuevos
+- [ ] Concentración de contratistas por entidad
+- [ ] Tablero público
+- [ ] Llevarlo a AWS: S3, Glue Data Catalog, Athena y orquestación diaria
+- [ ] Rellenar la ciudad faltante a partir de otros contratos de la misma entidad
+
+---
+
+Fuente de los datos: SECOP II – Contratos Electrónicos, Agencia Nacional de Contratación Pública –
+Colombia Compra Eficiente, vía datos.gov.co (CC BY-SA 4.0). El código está bajo licencia MIT.

@@ -1,6 +1,5 @@
 package radar
 
-import java.io.File
 import java.nio.charset.StandardCharsets
 import java.nio.file.{Files, Paths}
 import java.time.LocalDate
@@ -38,10 +37,8 @@ object ExportarTablero {
               "pct_mayor", "contratos_mayor", "mayor_es_entidad", "mayor_contratista")
       .orderBy(desc("hhi")), "concentracion.json")
 
-    // De qué foto salen los datos (una carga a medias, «__en_curso», no cuenta)
-    val foto = new File("datos/bronce/secop").list()
-      .filter(n => n.startsWith("carga=") && !n.endsWith("__en_curso"))
-      .max.stripPrefix("carga=")
+    // De qué foto salen los datos (una carga a medias no cuenta)
+    val foto = Frescura.fotos().head
     val contratos = spark.read.parquet("datos/plata/contratos").count()
     val meta =
       s"""{"foto": "$foto", "contratos": $contratos, "generado": "${LocalDate.now}",

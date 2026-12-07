@@ -42,6 +42,7 @@ API de datos.gov.co (SoQL)
         │  ingesta/ingesta_secop.py      foto diaria completa de Nariño, paginada
         ▼
 datos/bronce/secop/carga=AAAA-MM-DD/     CSV tal como llega (privado, nunca se publica)
+        │  Frescura.scala                ¿la foto está completa y al día? si le faltan contratos, se detiene aquí
         │  BronceAPlata.scala            tipos, personas protegidas, alertas de calidad
         ▼
 datos/plata/contratos/anio_mes=AAAA-MM/  Parquet particionado por mes
@@ -63,7 +64,9 @@ docs/indicadores/*.json  ──►  docs/index.html  ──►  GitHub Pages (ta
 | Decisión | Por qué |
 |---|---|
 | **Foto diaria completa** en vez de carga incremental con marca de agua | El 55 % de los contratos llega sin `ultima_actualizacion` (también los de 2026) y el publicador recarga el conjunto completo cada día, así que no hay una columna confiable para traer solo lo nuevo. Los cambios se detectan después, comparando fotos. |
-| **Escritura atómica** (carpeta `__en_curso` que se renombra al final) | Si la descarga se corta, no queda una foto a medias que parezca completa. |
+| **Escritura atómica** (carpeta `_en_curso_<fecha>` que se renombra al final) | Si la descarga se corta, no queda una foto a medias que parezca completa. Spark ignora las carpetas que empiezan con `_`, así que una carga cortada nunca se lee como foto. |
+| **Revisión de frescura antes de plata** | Un pipeline puede terminar «bien» con datos viejos: el 6 de diciembre la fuente se recargó sin un solo contrato nuevo. Antes de plata se revisa que la foto sea de hoy, que la fuente traiga firmas recientes y que no falten contratos. Los datos viejos se publican con un aviso en el tablero; una foto con más del 1 % de contratos menos que la anterior detiene el pipeline (código de salida 1). |
+| **Umbral sacado de los datos** | De 2024 a 2026, el hueco más largo sin contratos firmados en Nariño fue de 5 días (Semana Santa de 2026). Más de 5 días sin firmas nuevas es un aviso; un umbral inventado daría falsas alarmas en cada puente festivo. |
 | **Idempotencia** (`carga=<fecha>` se reemplaza) | Correr la ingesta dos veces el mismo día da el mismo resultado, sin duplicados. |
 | **`multiLine`** al leer el CSV | Hay objetos de contrato con saltos de línea dentro del texto: leído línea por línea, una muestra de 5.000 contratos daba 6.354 filas. |
 | **Minimización de datos** | La fuente trae unas 90 columnas, incluido el número de cuenta bancaria del contratista. Solo se piden las 25 necesarias. |
@@ -140,6 +143,7 @@ Requisitos: Java 17, sbt y Python 3 (probado en Ubuntu 24.04 sobre WSL2).
 export RADAR_SAL="una frase secreta"   # la sal; nunca va en el código ni en Git
 
 python3 ingesta/ingesta_secop.py        # foto del día → bronce
+sbt "runMain radar.Frescura"            # ¿foto completa y al día? → docs/indicadores/frescura.json
 sbt "runMain radar.BronceAPlata"        # bronce → plata
 sbt "runMain radar.PlataAOro"           # indicadores
 sbt "runMain radar.Concentracion"       # concentración de contratistas → oro
@@ -148,8 +152,11 @@ sbt "runMain radar.DetectarCambios"     # desde la segunda foto: qué cambió
 
 python3 -m http.server 8000 --directory docs   # ver el tablero en http://localhost:8000
 
-sbt test                                # pruebas de las reglas de plata
+sbt test                                # pruebas de las reglas de plata y de la frescura
 ```
+
+Si se corren en un solo comando (`sbt "runMain radar.Frescura" "runMain radar.BronceAPlata" ...`) y la
+foto no pasa la revisión, sbt se detiene ahí y plata, oro y el tablero se quedan con la foto anterior.
 
 Las pruebas también corren solas en GitHub Actions en cada *push* y *pull request*.
 
@@ -159,7 +166,7 @@ Las pruebas también corren solas en GitHub Actions en cada *push* y *pull reque
 
 - [x] Pruebas automáticas con ScalaTest y GitHub Actions
 - [x] Concentración de contratistas por entidad
-- [ ] Monitoreo de frescura: avisar si la fuente deja de traer datos nuevos
+- [x] Monitoreo de frescura: avisar si la fuente deja de traer datos nuevos
 - [ ] Alerta de valor desproporcionado relativa a cada entidad (hoy el umbral es fijo)
 - [x] Tablero público en GitHub Pages
 - [ ] Llevarlo a AWS: S3, Glue Data Catalog, Athena y orquestación diaria

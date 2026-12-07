@@ -1,0 +1,7 @@
+{"revisado": "2026-12-07", "estado": "ok", "foto": "2026-12-07",
+ "ultima_firma": "2026-12-03", "contratos": 88241,
+ "revisiones": [
+  {"nombre": "Ingesta", "nivel": "ok", "detalle": "La foto más reciente es del 7 de diciembre."},
+  {"nombre": "Fuente", "nivel": "ok", "detalle": "El contrato firmado más reciente es del 3 de diciembre."},
+  {"nombre": "Volumen", "nivel": "ok", "detalle": "88.241 contratos, igual que la foto del 5 de diciembre."}
+ ]}

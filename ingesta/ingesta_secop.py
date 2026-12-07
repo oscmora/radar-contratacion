@@ -41,7 +41,9 @@ def bajar_pagina(offset):
 
 def main():
     final = BRONCE / f"carga={date.today()}"
-    temporal = BRONCE / f"carga={date.today()}__en_curso"
+    # Spark ignora las carpetas que empiezan con «_» (si no llevan «=»): si la descarga
+    # se corta, la carga a medias nunca se lee como si fuera una foto.
+    temporal = BRONCE / f"_en_curso_{date.today()}"
     shutil.rmtree(temporal, ignore_errors=True)
     temporal.mkdir(parents=True)
 

@@ -141,6 +141,10 @@
   .tip .tip-nombre { color: var(--text-secondary); margin-bottom: 4px; }
 
   /* Tablas */
+  .frescura { margin-top: 20px; padding-top: 16px; border-top: 1px solid var(--grid); font-size: 14px; }
+  .frescura p { margin: 0; max-width: 85ch; }
+  .frescura details { margin-top: 6px; }
+  .frescura ul { margin: 6px 0 0; padding-left: 18px; color: var(--text-secondary); }
   details { margin-top: 16px; }
   summary { cursor: pointer; color: var(--link); font-size: 14px; }
   .tabla { overflow-x: auto; }
@@ -184,6 +188,10 @@
       <div><div class="ficha-label">Contratos analizados</div><div class="ficha-valor" id="f-contratos"></div></div>
       <div><div class="ficha-label">Datos con corte al</div><div class="ficha-valor" id="f-foto"></div></div>
       <div><div class="ficha-label">Entidades con concentración alta</div><div class="ficha-valor" id="f-alta"></div></div>
+    </div>
+    <div class="frescura" id="frescura" hidden>
+      <p id="frescura-txt"></p>
+      <details><summary>Cómo se revisa que los datos estén al día</summary><ul id="frescura-lista"></ul></details>
     </div>
   </section>
 
@@ -238,8 +246,9 @@
       página se comparten con la misma licencia:
       <a href="indicadores/directa_por_mes.json">por mes</a>,
       <a href="indicadores/directa_por_entidad.json">directa por entidad</a>,
-      <a href="indicadores/concentracion.json">concentración</a> y
-      <a href="indicadores/meta.json">corte de los datos</a> (JSON).</p>
+      <a href="indicadores/concentracion.json">concentración</a>,
+      <a href="indicadores/meta.json">corte de los datos</a> y
+      <a href="indicadores/frescura.json">revisión de frescura</a> (JSON).</p>
   </section>
 
   <footer>Proyecto personal de código abierto (licencia MIT) ·
@@ -457,6 +466,24 @@
       document.getElementById('estado').textContent =
         'No se pudieron cargar los datos. Si abriste el archivo directamente, sírvelo con: python3 -m http.server --directory docs';
     });
+
+  // ¿Los datos están al día? Lo escribe Frescura.scala; si el archivo no está, la página funciona igual
+  leer('frescura.json').then((f) => {
+    const linea = document.getElementById('frescura-txt');
+    if (f.estado === 'ok') {
+      const fuente = f.revisiones.find((r) => r.nombre === 'Fuente');
+      linea.append(el('strong', null, '✓ Datos al día. '),
+        `${fuente ? fuente.detalle + ' ' : ''}Revisado el ${fechaLarga(f.revisado)}.`);
+    } else {
+      const malas = f.revisiones.filter((r) => r.nivel !== 'ok').map((r) => r.detalle).join(' ');
+      linea.append(
+        el('strong', null, f.estado === 'error' ? '⚠ La última descarga quedó incompleta. ' : '⚠ Atención: '),
+        malas + (f.estado === 'error' ? ' Se muestran los datos de la foto anterior.' : ''));
+    }
+    const lista = document.getElementById('frescura-lista');
+    f.revisiones.forEach((r) => lista.append(el('li', null, `${r.nivel === 'ok' ? '✓' : '⚠'} ${r.nombre}: ${r.detalle}`)));
+    document.getElementById('frescura').hidden = false;
+  }).catch(() => {});
 </script>
 </body>
 </html>

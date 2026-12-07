@@ -1,14 +1,9 @@
 package radar
 
-import org.apache.spark.sql.{Column, SparkSession}
+import org.apache.spark.sql.SparkSession
 import org.apache.spark.sql.functions._
 
 object BronceAPlata {
-
-  // "terminado" → "Terminado": primera letra en mayúscula, el resto igual
-  def primeraMayuscula(c: Column): Column =
-    concat(upper(substring(c, 1, 1)), substring(c, 2, 1000))
-
   def main(args: Array[String]): Unit = {
     val spark = SparkSession.builder()
       .appName("bronce-a-plata")
@@ -28,43 +23,15 @@ object BronceAPlata {
     println(s"== Foto usada: $ultima, con ${bronce.count()} contratos")
 
     // ── PLATA, paso 1: tipos y formatos ─────────────────────
-    val numero = regexp_extract(col("duraci_n_del_contrato"), """(\d+)""", 1).cast("int")
-    val unidad = regexp_extract(col("duraci_n_del_contrato"), """\d+\s+(.*)""", 1)
-
     val conTipos = bronce
-      .withColumn("estado_contrato", primeraMayuscula(col("estado_contrato")))
+      .withColumn("estado_contrato", Reglas.primeraMayuscula(col("estado_contrato")))
       .withColumn("valor", col("valor_del_contrato").cast("decimal(18,2)"))
       .withColumn("fecha_firma", to_date(col("fecha_de_firma")))
-      .withColumn("duracion_dias",
-        when(unidad === "Dia(s)",    numero)
-        .when(unidad === "Semana(s)", numero * 7)
-        .when(unidad === "Mes(es)",   numero * 30)
-        .when(unidad === "Año(s)",    numero * 365))
+      .withColumn("duracion_dias", Reglas.duracionEnDias(col("duraci_n_del_contrato")))
 
-    // ── PLATA, paso 2: proteger a las personas (Ley 1581) ───
+    // ── PLATA, pasos 2 y 3: proteger a las personas y marcar alertas ──
     val sal = sys.env.getOrElse("RADAR_SAL", sys.error("Falta la variable RADAR_SAL"))
-    val esEmpresa = col("tipodocproveedor") === "NIT"
-
-    val protegida = conTipos
-      .withColumn("tipo_proveedor", when(esEmpresa, "Empresa").otherwise("Persona natural"))
-      .withColumn("proveedor_id",
-        when(esEmpresa, col("documento_proveedor"))
-        .otherwise(sha2(concat(lit(sal), col("documento_proveedor")), 256)))
-      .withColumn("proveedor_nombre", when(esEmpresa, col("proveedor_adjudicado")))
-      .drop("documento_proveedor", "proveedor_adjudicado")
-
-    // ── PLATA, paso 3: alertas de calidad (se marcan, no se borran) ──
-    val objeto = lower(col("objeto_del_contrato"))
-    val esSinPago = col("tipo_de_contrato") === "Comodato" ||
-      objeto.contains("aunar esfuerzos") || objeto.contains("cooperación")
-
-    val conAlertas = protegida.withColumn("alerta_calidad", concat_ws("; ",
-      when(col("valor") === 0 && !esSinPago, "valor en cero"),
-      when(col("tipodocproveedor") === "Tarjeta de Identidad", "documento de menor de edad"),
-      when(col("ciudad") === "No Definido", "ciudad sin definir"),
-      when(col("duracion_dias").isNull, "duración ilegible"),
-      when(col("fecha_firma").isNull, "sin fecha de firma")
-    )).withColumn("alerta_calidad", when(col("alerta_calidad") =!= "", col("alerta_calidad")))  // vacío → NULL
+    val conAlertas = Reglas.marcarAlertas(Reglas.protegerPersonas(conTipos, sal))
 
     // ── PLATA, paso 4: columnas limpias y Parquet por mes ───
     val plata = conAlertas

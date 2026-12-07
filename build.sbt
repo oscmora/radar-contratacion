@@ -8,7 +8,8 @@ lazy val root = (project in file("."))
     name := "radar-contratacion",
     libraryDependencies ++= Seq(
       // %% agrega solo la versión de Scala al nombre: spark-sql_2.12
-      "org.apache.spark" %% "spark-sql" % "3.5.3"
+      "org.apache.spark" %% "spark-sql" % "3.5.3",
+      "org.scalatest" %% "scalatest" % "3.2.19" % Test
     ),
     // Spark corre en su propia JVM, aparte de la de sbt
     fork := true,

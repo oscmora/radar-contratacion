@@ -34,6 +34,7 @@ object PlataAOro {
     val porEntidad = conFamilia
       .filter(col("fecha_firma") >= "2024-01-01")
       .filter(col("tipo_de_contrato") =!= "Prestación de servicios")   // esa casi siempre es directa por ley
+      .filter(!Reglas.valorSospechoso)                                 // valores atípicos: se revisan aparte
       .groupBy("nit_entidad")                                          // la llave es el NIT, no el nombre
       .agg(
         max_by(col("nombre_entidad"), col("fecha_firma")).as("entidad"),  // el nombre más reciente
@@ -59,6 +60,16 @@ object PlataAOro {
 
     porMes.withColumn("grafica", expr("repeat('█', int(contratos / 80))")).show(30, false)
     porMes.write.mode("overwrite").parquet("datos/oro/directa_por_mes")
+
+    // ── ORO 3: contratos con valor atípico para su entidad, para revisarlos uno por uno ──
+    // Sin el contratista ni el objeto del contrato: el objeto a veces trae nombres de personas
+    val atipicos = plata.filter(Reglas.valorSospechoso)
+      .select("id_contrato", "nit_entidad", "nombre_entidad", "fecha_firma", "tipo_de_contrato",
+              "valor", "duracion_dias", "veces_siguiente")
+      .orderBy(desc("veces_siguiente"))
+
+    atipicos.drop("id_contrato", "nit_entidad").show(false)
+    atipicos.write.mode("overwrite").parquet("datos/oro/valores_atipicos")
 
     spark.stop()
   }

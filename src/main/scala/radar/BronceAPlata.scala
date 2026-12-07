@@ -31,7 +31,7 @@ object BronceAPlata {
 
     // ── PLATA, pasos 2 y 3: proteger a las personas y marcar alertas ──
     val sal = sys.env.getOrElse("RADAR_SAL", sys.error("Falta la variable RADAR_SAL"))
-    val conAlertas = Reglas.marcarAlertas(Reglas.protegerPersonas(conTipos, sal))
+    val conAlertas = Reglas.marcarValorAtipico(Reglas.marcarAlertas(Reglas.protegerPersonas(conTipos, sal)))
 
     // ── PLATA, paso 4: columnas limpias y Parquet por mes ───
     val plata = conAlertas
@@ -49,7 +49,7 @@ object BronceAPlata {
         col("valor"), col("valor_pagado").cast("decimal(18,2)").as("valor_pagado"),
         col("dias_adicionados").cast("int").as("dias_adicionados"),
         col("duracion_dias"), col("objeto_del_contrato").as("objeto"),
-        col("alerta_calidad"), col("anio_mes"))
+        col("veces_siguiente"), col("alerta_calidad"), col("anio_mes"))
 
     plata.write
       .mode("overwrite")

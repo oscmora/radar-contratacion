@@ -120,7 +120,11 @@
   .hb-pista:focus-visible { box-shadow: inset 0 0 0 2px var(--text-secondary); }
   .hb-barra { flex: none; height: 14px; background: var(--series-1); border-radius: 0 4px 4px 0; }
   .hb-pista:hover .hb-barra, .hb-pista:focus-visible .hb-barra { filter: brightness(1.18); }
-  .hb-valor { margin-left: 6px; font-size: 12px; white-space: nowrap; font-variant-numeric: tabular-nums; }
+  /* el fondo tapa la línea de umbral cuando un número cae encima de ella */
+  .hb-valor {
+    margin-left: 3px; padding: 0 3px; background: var(--surface-1); border-radius: 2px;
+    font-size: 12px; white-space: nowrap; font-variant-numeric: tabular-nums;
+  }
   .hb-capa { position: relative; pointer-events: none; }
   .hb-capa-int { position: absolute; top: 0; bottom: 0; left: 0; right: var(--val-w); }
   .linea-v { position: absolute; top: 22px; bottom: 0; border-left: 1px solid var(--grid); }
@@ -206,8 +210,8 @@
   <section class="card" id="sec-directa" hidden>
     <h2>¿Qué parte de la plata se contrató de forma directa?</h2>
     <p class="sub">Porcentaje del valor contratado por contratación directa en cada entidad, desde el 1 de
-      enero de 2024. No cuenta la prestación de servicios, que la ley permite contratar así. Entidades con
-      20 contratos o más.</p>
+      enero de 2024. No cuenta la prestación de servicios, que la ley permite contratar así, ni los contratos
+      con valor atípico. Entidades con 20 contratos o más.</p>
     <div id="g-directa"></div>
     <p class="nota">También son directos por ley los convenios entre entidades públicas, y la ley tiene
       excepciones (salud, emergencias, defensa). Un porcentaje alto dice dónde mirar, no qué pasó.</p>
@@ -220,10 +224,20 @@
       de servicios. Va de casi 0 (muchos contratistas parecidos) a 10.000 (uno solo se lleva todo). Las
       líneas marcan los umbrales: moderada desde 1.500 y alta desde 2.500.</p>
     <div id="g-conc"></div>
-    <p class="nota">Un HHI alto también puede salir de un solo contrato mal registrado, de una entidad
-      pequeña con una obra grande o de un proveedor único. Pasa el cursor sobre una barra para ver el
-      mayor contratista y cuántos contratos tiene. Las personas naturales no se muestran por su nombre.</p>
+    <p class="nota">Un HHI alto también puede salir de una entidad pequeña con una obra grande o de un
+      proveedor único. Los contratos con valor atípico (abajo) no se cuentan. Pasa el cursor sobre una barra
+      para ver el mayor contratista y cuántos contratos tiene. Las personas naturales no se muestran por su
+      nombre.</p>
     <details><summary>Ver como tabla</summary><div class="tabla" id="t-conc"></div></details>
+  </section>
+
+  <section class="card" id="sec-atipicos" hidden>
+    <h2>Contratos con valor atípico para su entidad</h2>
+    <p class="sub">Contratos que valen 20 veces o más que el siguiente contrato más grande de la misma
+      entidad (en entidades con 20 contratos o más), o un billón de pesos o más. Puede ser un error de
+      digitación, con ceros de más, o un proyecto excepcional: búscalo en SECOP II con su número. Estos
+      contratos no se suman en el % de directa ni en la concentración.</p>
+    <div class="tabla" id="t-atipicos"></div>
   </section>
 
   <section class="card">
@@ -247,6 +261,7 @@
       <a href="indicadores/directa_por_mes.json">por mes</a>,
       <a href="indicadores/directa_por_entidad.json">directa por entidad</a>,
       <a href="indicadores/concentracion.json">concentración</a>,
+      <a href="indicadores/valores_atipicos.json">valores atípicos</a>,
       <a href="indicadores/meta.json">corte de los datos</a> y
       <a href="indicadores/frescura.json">revisión de frescura</a> (JSON).</p>
   </section>
@@ -466,6 +481,21 @@
       document.getElementById('estado').textContent =
         'No se pudieron cargar los datos. Si abriste el archivo directamente, sírvelo con: python3 -m http.server --directory docs';
     });
+
+  // Contratos con valor atípico: pocos, así que van como tabla y no como gráfica
+  leer('valores_atipicos.json').then((filas) => {
+    if (!filas.length) return;
+    tabla(document.getElementById('t-atipicos'), [
+      { titulo: 'Entidad', valor: (f) => f.nombre_entidad },
+      { titulo: 'Firmado', valor: (f) => (f.fecha_firma ? fechaLarga(f.fecha_firma) : 'Sin fecha') },
+      { titulo: 'Tipo', valor: (f) => f.tipo_de_contrato },
+      { titulo: 'Valor', num: true, valor: (f) => '$' + entero.format(f.valor) },
+      { titulo: 'Duración', num: true, valor: (f) => (f.duracion_dias != null ? `${entero.format(f.duracion_dias)} días` : 'Ilegible') },
+      { titulo: 'Veces el siguiente', num: true, valor: (f) => (f.veces_siguiente != null ? decimal.format(f.veces_siguiente) : '—') },
+      { titulo: 'Número en SECOP', valor: (f) => f.id_contrato },
+    ], filas);
+    document.getElementById('sec-atipicos').hidden = false;
+  }).catch(() => {});
 
   // ¿Los datos están al día? Lo escribe Frescura.scala; si el archivo no está, la página funciona igual
   leer('frescura.json').then((f) => {

@@ -69,4 +69,24 @@ class ReglasTest extends AnyFunSuite with BeforeAndAfterAll {
       Some("valor desproporcionado"),
       Some("ciudad sin definir; duración ilegible; sin fecha de firma")))
   }
+
+  test("valor atípico: el mayor contrato vale 20 veces o más que el siguiente de su entidad") {
+    // n contratos de 1 millón y uno más grande, que ya trae otra alerta
+    def entidad(nit: String, n: Int, mayor: Double) =
+      (1 until n).map(_ => (nit, 1000000.0, Option.empty[String])) :+ ((nit, mayor, Some("ciudad sin definir")))
+    val contratos = (
+      entidad("800000001", 20, 50000000.0) ++    // 50 veces el siguiente → atípico
+      entidad("800000002", 20, 10000000.0) ++    // 10 veces → normal
+      entidad("800000003", 5, 100000000.0)       // 100 veces, pero la entidad tiene solo 5 contratos → normal
+    ).toDF("nit_entidad", "valor", "alerta_calidad")
+
+    val mayores = Reglas.marcarValorAtipico(contratos)
+      .filter(col("valor") > 1000000).orderBy("nit_entidad")
+      .select("veces_siguiente", "alerta_calidad").as[(Option[Double], String)].collect().toSeq
+    assert(mayores == Seq(
+      (Some(50.0), "ciudad sin definir; valor atípico en su entidad"),   // la alerta se suma a la que traía
+      (Some(10.0), "ciudad sin definir"),
+      (None,       "ciudad sin definir")))
+    assert(Reglas.marcarValorAtipico(contratos).filter(Reglas.valorSospechoso).count() == 1)
+  }
 }

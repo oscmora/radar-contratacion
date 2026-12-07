@@ -20,6 +20,7 @@ object Concentracion {
       .filter(col("fecha_firma") >= "2024-01-01")
       .filter(col("tipo_de_contrato") =!= "Prestación de servicios")
       .filter(col("valor") > 0)
+      .filter(!Reglas.valorSospechoso)             // un valor mal digitado inflaría el índice: se revisa aparte
       .filter(col("proveedor_id").isNotNull)       // sin documento no se sabe quién es
 
     // Nombre más reciente de cada entidad (la llave es el NIT)

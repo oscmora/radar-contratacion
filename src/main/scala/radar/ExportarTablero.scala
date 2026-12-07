@@ -36,6 +36,7 @@ object ExportarTablero {
       .select("nit_entidad", "entidad", "contratos", "contratistas", "hhi", "nivel",
               "pct_mayor", "contratos_mayor", "mayor_es_entidad", "mayor_contratista")
       .orderBy(desc("hhi")), "concentracion.json")
+    guardar(spark.read.parquet("datos/oro/valores_atipicos").orderBy(desc("veces_siguiente")), "valores_atipicos.json")
 
     // De qué foto salen los datos (una carga a medias no cuenta)
     val foto = Frescura.fotos().head

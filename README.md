@@ -53,7 +53,7 @@ datos/plata/contratos/anio_mes=AAAA-MM/  Parquet particionado por mes
         │  PlataAOro.scala · Concentracion.scala
         ▼
 datos/oro/   % de contratación directa por entidad · ley de garantías mes a mes
-             concentración de contratistas por entidad
+             concentración de contratistas por entidad · contratos con valor atípico
         │  ExportarTablero.scala         solo datos agregados, sin personas
         ▼
 docs/indicadores/*.json  ──►  docs/index.html  ──►  GitHub Pages (tablero público)
@@ -75,6 +75,7 @@ docs/indicadores/*.json  ──►  docs/index.html  ──►  GitHub Pages (ta
 | **Dígito de verificación** | Unos contratos traen el NIT con el dígito de verificación y otros sin él: 74 empresas aparecían como dos contratistas distintos. Se quita antes de usar el NIT como llave. |
 | **Alertas, no borrado** | Las filas raras pero válidas quedan en plata con una columna `alerta_calidad`; ninguna fila se pierde. |
 | **La llave de la entidad es el NIT** | En la misma muestra hay 78 nombres para 75 NIT: nombres con tildes distintas, basura al final, una entidad con tres nombres. |
+| **Valor atípico relativo a la entidad** | Un umbral fijo (1 billón) no atrapa un contrato de 155 mil millones mal digitado en una entidad que nunca contrata tanto. Primero se probó un *z-score* robusto (logaritmo y MAD) y marcaba 2.220 contratos, porque los valores tienen una cola larga legítima. Lo que sí separa es comparar el contrato más grande de cada entidad con el siguiente: los errores de ceros multiplican por 100 o 1.000, y los proyectos grandes reales de Nariño quedan por debajo de 20 veces. Los contratos marcados no se suman en los indicadores de oro y se publican aparte. |
 | **Detección de cambios con huella** | `SHA-256` de toda la fila y un *full outer join* entre dos fotos: contratos nuevos, modificados (y qué cambió) y desaparecidos. |
 | **Scala 2.12 + Spark 3.5** | Las mismas versiones de Amazon EMR 7, para poder llevarlo a la nube sin cambios. |
 
@@ -82,20 +83,21 @@ docs/indicadores/*.json  ──►  docs/index.html  ──►  GitHub Pages (ta
 
 | Alerta | Contratos | Qué es |
 |---|---:|---|
-| Sin alertas | 74.564 (84,5 %) | |
+| Sin alertas | 74.562 (84,5 %) | |
 | Ciudad sin definir | ~10.400 | La entidad no registró ciudad |
 | Duración ilegible | ~2.200 | «Dia(s)» sin número o «No definido» |
 | Sin fecha de firma | ~1.600 | Se guardan en `anio_mes=sin-fecha` |
 | Valor en cero | ~150 | Excluye comodatos y convenios, que son legítimamente gratuitos |
 | Documento de menor de edad | 33 | Probable error de digitación |
 | Valor desproporcionado | 1 | 1 billón de pesos o más: un apoyo logístico de 60 días registrado por 944 billones, 6.000 veces el siguiente contrato más grande |
+| Valor atípico en su entidad | 3 | El contrato más grande de la entidad vale 20 veces o más que el siguiente (entidades con 20 contratos o más). Incluye el de 944 billones |
 
 ## Cómo leer los indicadores
 
 **% de contratación directa por entidad.** Se calcula sobre el valor de los contratos firmados
 desde el 1 de enero de 2024, sin contar la prestación de servicios, que la ley permite contratar
-de forma directa. Aun así, un porcentaje
-alto puede tener explicación:
+de forma directa, ni los contratos con valor atípico. Aun así, un porcentaje alto puede tener
+explicación:
 
 - Los **convenios entre entidades públicas** también son directos por ley.
 - Los hospitales públicos (E.S.E.) y otras entidades contratan por **régimen especial**.
@@ -103,21 +105,27 @@ alto puede tener explicación:
 
 **Concentración de contratistas.** Para cada entidad, qué tanto del valor contratado se queda
 en pocos contratistas. Se calcula desde el 1 de enero de 2024 (los gobiernos locales actuales),
-sin prestación de servicios y solo para entidades con 20 contratos o más (29 entidades).
+sin prestación de servicios ni contratos con valor atípico, y solo para entidades con 20 contratos
+o más (29 entidades).
 
 - **HHI** (índice de Herfindahl-Hirschman): la suma de los cuadrados de la participación de cada
   contratista, en %. Un solo contratista con todo da 10.000; cien contratistas iguales dan 100.
 - Niveles con los umbrales de las guías de fusiones horizontales de EE. UU. (2010): **baja** por
-  debajo de 1.500, **moderada** de 1.500 a 2.500 y **alta** por encima de 2.500. Hoy: 19 baja,
-  6 moderada y 4 alta.
+  debajo de 1.500, **moderada** de 1.500 a 2.500 y **alta** por encima de 2.500. Hoy: 20 baja,
+  6 moderada y 3 alta.
 - Junto al HHI van el % del mayor contratista, **cuántos contratos** tiene y si el mayor
   contratista es **otra entidad que también contrata en SECOP** (posible convenio entre entidades).
   Si es una persona natural, aparece como «Persona natural (protegida)».
 
-Un HHI alto también puede salir de un dato mal registrado. El primer lugar de hoy (SENA Regional
-Nariño) se explica casi todo por un contrato de obra de 40 días por 155 mil millones de pesos,
-50 veces su siguiente contrato. Otras causas legítimas: entidades pequeñas con una sola obra
-grande en el periodo, o proveedores únicos de un servicio.
+Un HHI alto también puede salir de un dato mal registrado. Antes de la alerta de valor atípico,
+el primer lugar era el SENA Regional Nariño (HHI 5.352), casi todo por un contrato de obra de 40 días
+por 155 mil millones de pesos, 50 veces su siguiente contrato. Sin ese contrato su HHI es 233
+(baja). Otras causas de un HHI alto son legítimas: entidades pequeñas con una sola obra grande en
+el periodo, o proveedores únicos de un servicio.
+
+**Contratos con valor atípico.** Se publican aparte, con su número para buscarlos en SECOP II, sin
+el contratista ni el objeto del contrato (a veces trae nombres de personas). Pueden ser errores de
+digitación o proyectos excepcionales: hay que revisarlos uno por uno.
 
 Un indicador sirve para decidir **dónde mirar primero**, no para concluir.
 
@@ -167,7 +175,7 @@ Las pruebas también corren solas en GitHub Actions en cada *push* y *pull reque
 - [x] Pruebas automáticas con ScalaTest y GitHub Actions
 - [x] Concentración de contratistas por entidad
 - [x] Monitoreo de frescura: avisar si la fuente deja de traer datos nuevos
-- [ ] Alerta de valor desproporcionado relativa a cada entidad (hoy el umbral es fijo)
+- [x] Alerta de valor atípico relativa a cada entidad
 - [x] Tablero público en GitHub Pages
 - [ ] Llevarlo a AWS: S3, Glue Data Catalog, Athena y orquestación diaria
 - [ ] Rellenar la ciudad faltante a partir de otros contratos de la misma entidad

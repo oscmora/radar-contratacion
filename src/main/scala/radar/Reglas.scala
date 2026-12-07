@@ -1,6 +1,7 @@
 package radar
 
 import org.apache.spark.sql.{Column, DataFrame}
+import org.apache.spark.sql.expressions.Window
 import org.apache.spark.sql.functions._
 
 /** Reglas de limpieza de la capa plata.
@@ -62,4 +63,31 @@ object Reglas {
         when(col("fecha_firma").isNull, "sin fecha de firma")))
       .withColumn("alerta_calidad", when(col("alerta_calidad") =!= "", col("alerta_calidad")))
   }
+
+  /** Un contrato que vale esto o más veces el siguiente más grande de su entidad es atípico */
+  val VecesAtipico = 20
+
+  /** Valor atípico en su entidad: se compara el contrato más grande de cada entidad con el siguiente.
+    * Un error de digitación (ceros de más) multiplica por 100 o por 1.000; en Nariño, los proyectos
+    * grandes reales quedan por debajo de 20 veces. Solo en entidades con 20 contratos o más con valor:
+    * con pocos contratos, que uno sea mucho más grande es normal.
+    * (Un z-score robusto, con logaritmo y MAD, marcaba 2.220 contratos: la cola larga es legítima.)
+    */
+  def marcarValorAtipico(df: DataFrame): DataFrame = {
+    val entidad = Window.partitionBy("nit_entidad")
+    val deMayorAMenor = entidad.orderBy(col("valor").desc_nulls_last)
+    val conValor = sum(when(col("valor") > 0, 1).otherwise(0)).over(entidad)
+    val esElMayor = row_number().over(deMayorAMenor) === 1
+    val siguiente = lead(col("valor"), 1).over(deMayorAMenor).cast("double")
+
+    df.withColumn("veces_siguiente",
+        when(esElMayor && conValor >= 20 && siguiente > 0, round(col("valor").cast("double") / siguiente, 1)))
+      .withColumn("alerta_calidad", concat_ws("; ", col("alerta_calidad"),
+        when(col("veces_siguiente") >= VecesAtipico, "valor atípico en su entidad")))
+      .withColumn("alerta_calidad", when(col("alerta_calidad") =!= "", col("alerta_calidad")))
+  }
+
+  /** Contratos cuyo valor no se suma en los indicadores de oro: se revisan aparte */
+  def valorSospechoso: Column =
+    coalesce(col("alerta_calidad"), lit("")).rlike("valor desproporcionado|valor atípico")
 }

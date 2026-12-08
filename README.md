@@ -84,7 +84,7 @@ docs/indicadores/*.json  ──►  docs/index.html  ──►  GitHub Pages (ta
 | Alerta | Contratos | Qué es |
 |---|---:|---|
 | Sin alertas | 74.562 (84,5 %) | |
-| Ciudad sin definir | ~10.400 | La entidad no registró ciudad |
+| Ciudad sin definir | 10.511 | La entidad no registró ciudad. El 91 % es de 7 entidades que nunca la registran (ICBF Regional, Instituto Departamental de Salud, Concejo de Pasto, contralorías): no hay de dónde deducirla sin suponer, así que no se rellena |
 | Duración ilegible | ~2.200 | «Dia(s)» sin número o «No definido» |
 | Sin fecha de firma | ~1.600 | Se guardan en `anio_mes=sin-fecha` |
 | Valor en cero | ~150 | Excluye comodatos y convenios, que son legítimamente gratuitos |
@@ -178,7 +178,7 @@ Las pruebas también corren solas en GitHub Actions en cada *push* y *pull reque
 - [x] Alerta de valor atípico relativa a cada entidad
 - [x] Tablero público en GitHub Pages
 - [ ] Llevarlo a AWS: S3, Glue Data Catalog, Athena y orquestación diaria
-- [ ] Rellenar la ciudad faltante a partir de otros contratos de la misma entidad
+- [x] Ciudad faltante: se midió y se decidió no rellenarla (ver *Calidad de los datos*). Además, ningún indicador la usa
 
 ---
 
